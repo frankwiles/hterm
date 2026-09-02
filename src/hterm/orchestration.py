@@ -59,6 +59,22 @@ class FocusedWorkspace:
 
 
 @dataclass(frozen=True, slots=True)
+class CloseResult:
+    workspace_id: str
+    project: str
+    label: str | None
+    dry_run: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "workspace_id": self.workspace_id,
+            "project": self.project,
+            "label": self.label,
+            "dry_run": self.dry_run,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FixResult:
     workspace_id: str
     layout: str
@@ -279,26 +295,11 @@ class HerdrClient:
             )
         return workspaces
 
-    def focused_workspace(self) -> FocusedWorkspace:
-        focused = [
-            workspace
-            for workspace in self._workspaces()
-            if workspace.get("focused") is True
-        ]
-        if not focused:
-            raise HtermError(
-                "focused_workspace_not_found", "No focused Herdr workspace was found"
-            )
-        if len(focused) != 1:
-            raise HtermError(
-                "herdr_protocol_error", "Herdr returned multiple focused workspaces"
-            )
-        workspace = focused[0]
+    @staticmethod
+    def _workspace_info(workspace: Mapping[str, Any]) -> FocusedWorkspace:
         workspace_id = workspace.get("workspace_id")
         if not isinstance(workspace_id, str) or not workspace_id:
-            raise HtermError(
-                "herdr_protocol_error", "Invalid focused Herdr workspace response"
-            )
+            raise HtermError("herdr_protocol_error", "Invalid Herdr workspace response")
         label = workspace.get("label")
         worktree = workspace.get("worktree")
 
@@ -316,6 +317,39 @@ class HerdrClient:
             worktree_path("checkout_path"),
             worktree_path("repo_root"),
         )
+
+    def workspace(self, workspace_id: str) -> FocusedWorkspace:
+        match = next(
+            (
+                workspace
+                for workspace in self._workspaces()
+                if workspace.get("workspace_id") == workspace_id
+            ),
+            None,
+        )
+        if match is None:
+            raise HtermError(
+                "current_workspace_not_found",
+                f"The current Herdr workspace no longer exists: {workspace_id}",
+                {"workspace_id": workspace_id},
+            )
+        return self._workspace_info(match)
+
+    def focused_workspace(self) -> FocusedWorkspace:
+        focused = [
+            workspace
+            for workspace in self._workspaces()
+            if workspace.get("focused") is True
+        ]
+        if not focused:
+            raise HtermError(
+                "focused_workspace_not_found", "No focused Herdr workspace was found"
+            )
+        if len(focused) != 1:
+            raise HtermError(
+                "herdr_protocol_error", "Herdr returned multiple focused workspaces"
+            )
+        return self._workspace_info(focused[0])
 
     def workspace_with_label(self, label: str) -> str | None:
         matches: list[tuple[bool, int, str]] = []
@@ -577,6 +611,40 @@ def _match_layout_tabs(
         if match is not None:
             available.remove(match)
     return matches, available
+
+
+def close_current_workspace(
+    config: Config,
+    *,
+    workspace_id: str | None = None,
+    dry_run: bool = False,
+    runner: ProcessRunner | None = None,
+) -> CloseResult:
+    """Close the calling pane's workspace, or the focused workspace outside Herdr."""
+    active_runner = runner or SubprocessRunner()
+    herdr = HerdrClient(config.settings.herdr_binary, active_runner)
+    workspace = (
+        herdr.workspace(workspace_id) if workspace_id else herdr.focused_workspace()
+    )
+    project = _project_for_workspace(config, workspace)
+    if project is None:
+        raise HtermError(
+            "workspace_project_not_found",
+            "The current Herdr workspace does not match a configured hterm project",
+            {
+                "workspace_id": workspace.workspace_id,
+                "label": workspace.label,
+                "config_path": str(config.path),
+            },
+        )
+    if not dry_run:
+        herdr.close_workspace(workspace.workspace_id)
+    return CloseResult(
+        workspace.workspace_id,
+        project.name,
+        workspace.label,
+        dry_run=dry_run,
+    )
 
 
 def fix_focused_workspace(

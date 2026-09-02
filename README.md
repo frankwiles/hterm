@@ -92,6 +92,8 @@ Paths expand `~` and environment variables. Project names and aliases must be un
 hterm --version
 hterm config path
 hterm add                         # interactively add the current project
+hterm close                       # close the current configured workspace
+hterm close --dry-run             # inspect which workspace would close
 hterm fix                        # reconcile the focused workspace with coding
 hterm fix --layout=ops --force   # use ops and close extra tabs
 hterm list --json
@@ -105,6 +107,8 @@ hterm example --dry-run            # inspect the launch without side effects
 ```
 
 `hterm add` prompts for the project name, label, working directory, and an optional existing layout, then appends the project to the configuration. It creates a missing configuration with the built-in `home` project. Pass `--config PATH` to edit another configuration.
+
+`hterm close` uses `HERDR_WORKSPACE_ID` when run inside a Herdr pane, so it closes the calling pane's workspace rather than whichever workspace another client happens to have focused. Outside Herdr it closes the focused workspace. The workspace must match a project in the active hterm configuration. Herdr closes all tabs and panes and terminates their shells, agents, and child processes; the existing `workspace.closed` lifecycle event still runs the project's configured post-hook. Use `--dry-run` to verify the target without closing it.
 
 `hterm fix` finds the focused Herdr workspace and reconciles its tabs with `settings.fix_layout` (default: `coding`), or the layout passed with `--layout`. Matching tabs are preserved and missing tabs are created; extra tabs are retained unless `--force` is supplied. For linked worktrees, inherited tab directories use the active checkout rather than the project's repository root. Fixing does not run project hooks. Use `--dry-run` to inspect the plan.
 

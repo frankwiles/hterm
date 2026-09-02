@@ -67,6 +67,7 @@ _hterm_commands() {
   local -a commands=(
     'add:add a project to the configuration'
     'open:open a project'
+    'close:close the current configured workspace'
     'fix:reconcile the focused workspace with a layout'
     'list:list configured projects'
     'check:validate configuration or a project'
@@ -110,6 +111,10 @@ _hterm() {
               '--json[emit one JSON result]' '--dry-run[plan without side effects]' \
               '--no-focus[do not focus a terminal]'
           fi
+          ;;
+        close)
+          _arguments '--config=[configuration file]:configuration file:_files' \
+            '--json[emit one JSON result]' '--dry-run[plan without side effects]'
           ;;
         fix)
           _arguments '--layout=[named layout]:layout' '--force[close extra tabs]' \

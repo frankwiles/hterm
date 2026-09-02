@@ -21,7 +21,12 @@ from hterm.completion import (
 from hterm.config import Config, load_config
 from hterm.errors import ConfigurationError, HtermError
 from hterm.lifecycle import workspace_closed
-from hterm.orchestration import dry_run_result, fix_focused_workspace, orchestrate
+from hterm.orchestration import (
+    close_current_workspace,
+    dry_run_result,
+    fix_focused_workspace,
+    orchestrate,
+)
 from hterm.output import emit_error, emit_success
 from hterm.plugin import install_finder_plugin, install_lifecycle_plugin
 
@@ -33,6 +38,7 @@ RESERVED_COMMANDS = frozenset(
         "fix",
         "list",
         "check",
+        "close",
         "completion",
         "config",
         "finder",
@@ -290,6 +296,35 @@ def open_project(
         json_output=json_output,
         dry_run=dry_run,
         no_focus=no_focus,
+    )
+
+
+@app.command("close")
+def close_workspace(
+    config: Path = typer.Option(
+        DEFAULT_CONFIG_PATH, "--config", help="TOML config path."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit one JSON result."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Plan without side effects."),
+) -> None:
+    """Close the current configured Herdr workspace and all of its processes."""
+    loaded = _load_or_exit(config, json_output=json_output)
+    try:
+        result = close_current_workspace(
+            loaded,
+            workspace_id=os.environ.get("HERDR_WORKSPACE_ID"),
+            dry_run=dry_run,
+        )
+    except HtermError as error:
+        emit_error(error, json_output=json_output)
+        raise typer.Exit(error.exit_code) from error
+    data = result.to_dict()
+    verb = "Would close" if dry_run else "Closed"
+    emit_success(
+        "close",
+        data,
+        json_output=json_output,
+        human_message=f"{verb} {result.project!r} workspace {result.workspace_id}",
     )
 
 

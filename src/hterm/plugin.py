@@ -37,13 +37,15 @@ def _current_executable(
     if discovered:
         paths.append(Path(discovered))
     for candidate in paths:
-        resolved = candidate.resolve(strict=False)
+        # Keep stable executable symlinks (for example, Homebrew's
+        # /opt/homebrew/bin/fzf) instead of pinning their versioned targets.
+        absolute = candidate.absolute()
         if (
-            resolved.is_absolute()
-            and resolved.is_file()
-            and os.access(resolved, os.X_OK)
+            absolute.is_absolute()
+            and absolute.is_file()
+            and os.access(absolute, os.X_OK)
         ):
-            return resolved
+            return absolute
     option = f"--{name}-binary"
     raise HtermError(
         f"{name}_executable_not_found",

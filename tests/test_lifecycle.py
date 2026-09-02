@@ -235,11 +235,14 @@ def test_install_finder_plugin_persists_tools_config_and_keybinding(
 ) -> None:
     config = config_with_hook(tmp_path)
     executable = tmp_path / "bin" / "hterm"
+    fzf_target = tmp_path / "Cellar" / "fzf" / "1.0" / "bin" / "fzf"
     fzf = tmp_path / "bin" / "fzf"
     executable.parent.mkdir()
-    for binary in (executable, fzf):
+    fzf_target.parent.mkdir(parents=True)
+    for binary in (executable, fzf_target):
         binary.write_text("#!/bin/sh\n")
         binary.chmod(0o755)
+    fzf.symlink_to(fzf_target)
     plugin_config = tmp_path / "finder-config"
     runner = FakeRunner(
         [
@@ -258,7 +261,7 @@ def test_install_finder_plugin_persists_tools_config_and_keybinding(
     assert installed["plugin_id"] == FINDER_PLUGIN_ID
     assert installed["keybinding"] == FINDER_KEYBINDING
     assert (plugin_config / "hterm-path").read_text() == f"{executable.resolve()}\n"
-    assert (plugin_config / "fzf-path").read_text() == f"{fzf.resolve()}\n"
+    assert (plugin_config / "fzf-path").read_text() == f"{fzf.absolute()}\n"
     assert (plugin_config / "config-path").read_text() == f"{config.path}\n"
     assert runner.calls[0][0][0:3] == (
         "/fake/herdr",

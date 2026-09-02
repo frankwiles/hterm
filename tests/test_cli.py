@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from hterm.cli import app as app_module
 from hterm.cli.app import LaunchRequest, app
 from hterm.errors import HtermError
-from hterm.orchestration import FixResult
+from hterm.orchestration import CloseResult, FixResult
 
 runner = CliRunner()
 
@@ -123,6 +123,26 @@ keywords = ["python", "development"]
         "demo\tBuild the app · Demo Workspace · aliases: d · "
         "keywords: python, development\n"
     )
+
+
+def test_close_uses_calling_workspace_and_routes_dry_run(monkeypatch) -> None:
+    calls: list[tuple[str | None, bool]] = []
+
+    def fake_close(_config, *, workspace_id, dry_run):
+        calls.append((workspace_id, dry_run))
+        return CloseResult("w7", "demo", "Demo", dry_run=dry_run)
+
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w7")
+    monkeypatch.setattr(app_module, "close_current_workspace", fake_close)
+    result = runner.invoke(app, ["close", "--dry-run", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert calls == [("w7", True)]
+    payload = json.loads(result.stdout)
+    assert payload["action"] == "close"
+    assert payload["workspace_id"] == "w7"
+    assert payload["project"] == "demo"
+    assert payload["dry_run"] is True
 
 
 def test_fix_routes_layout_force_and_dry_run(monkeypatch) -> None:

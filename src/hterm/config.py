@@ -19,6 +19,7 @@ RESERVED_NAMES = frozenset(
         "fix",
         "list",
         "check",
+        "close",
         "completion",
         "config",
         "finder",

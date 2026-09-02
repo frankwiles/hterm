@@ -15,6 +15,7 @@ from hterm.errors import HtermError
 from hterm.orchestration import (
     HerdrClient,
     LifecycleStore,
+    close_current_workspace,
     fix_focused_workspace,
     orchestrate,
 )
@@ -178,6 +179,63 @@ label = "Demo"
 '''
     )
     return load_config(path), project, checkout
+
+
+def test_close_current_workspace_closes_calling_pane_workspace(
+    tmp_path: Path,
+) -> None:
+    config = make_config(tmp_path, "")
+    runner = FakeRunner(
+        [
+            workspaces(
+                {
+                    "workspace_id": "w1",
+                    "label": "Other",
+                    "number": 1,
+                    "focused": True,
+                },
+                {
+                    "workspace_id": "w7",
+                    "label": "Demo",
+                    "number": 2,
+                    "focused": False,
+                },
+            ),
+            ok(),
+        ]
+    )
+
+    result = close_current_workspace(config, workspace_id="w7", runner=runner)
+
+    assert result.workspace_id == "w7"
+    assert result.project == "demo"
+    assert result.dry_run is False
+    assert [call[0][1:] for call in runner.calls] == [
+        ("workspace", "list"),
+        ("workspace", "close", "w7"),
+    ]
+
+
+def test_close_current_workspace_dry_run_does_not_close(tmp_path: Path) -> None:
+    config = make_config(tmp_path, "")
+    runner = FakeRunner([focused_workspace()])
+
+    result = close_current_workspace(config, dry_run=True, runner=runner)
+
+    assert result.workspace_id == "w1"
+    assert result.dry_run is True
+    assert len(runner.calls) == 1
+
+
+def test_close_rejects_workspace_not_defined_in_config(tmp_path: Path) -> None:
+    config = make_config(tmp_path, "")
+    runner = FakeRunner([focused_workspace(label="Unconfigured")])
+
+    with pytest.raises(HtermError) as raised:
+        close_current_workspace(config, runner=runner)
+
+    assert raised.value.code == "workspace_project_not_found"
+    assert len(runner.calls) == 1
 
 
 def test_fix_preserves_matching_tabs_and_uses_linked_worktree_cwd(
