@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "hterm Project Finder",
+  "overlay": { "kind": "dialog", "width": 620, "height": 360 },
+  "palette": [
+    {
+      "title": "Find hterm Project",
+      "command": "mod.open",
+      "args": { "name": "hterm-finder" },
+      "words": "fuzzy search open launch projects"
+    }
+  ]
+}

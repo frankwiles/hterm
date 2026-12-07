@@ -128,7 +128,21 @@ Apply that change with `herdr server reload-config`.
 
 JSON mode writes exactly one result envelope to stdout; expected failures exit with status 1, while invalid CLI usage exits with status 2.
 
-## Herdr fzf project finder
+## Herdr Desktop project finder
+
+With the native Herdr app installed, open it once and install the bundled mod:
+
+```sh
+hterm finder install-desktop --bind-alt-f
+```
+
+Press **Alt+F** (Option+F on macOS), or open Herdr's Command Palette and choose **Find hterm Project**. Type to fuzzy-match project names, labels, aliases, descriptions, keywords, and paths. Use the arrow keys and Enter or click a result; Escape dismisses the picker. No `fzf`, Ghostty, or AeroSpace is needed for this finder.
+
+`--bind-alt-f` replaces the stock desktop picker's global Alt+F binding without changing its other shortcuts. It refuses a custom Alt+F binding; omit the flag for a palette-only install, or set `"alt-f": "mod.open:hterm-finder"` under `global` in Herdr's `keys.json` yourself. The installer records the absolute `hterm` executable and config paths. Pass `--hterm-binary` or `--config` to override them. It honors `HERDR_APP_HOME` (default `~/.config/herdr-app`).
+
+The picker calls `hterm open --desktop PROJECT`. This launch mode requires an open desktop window and creates or reuses a **local** space. It uses the same project tab definitions and pre/setup hooks; tab command strings run through `/bin/zsh -c`. Desktop worktree integration, automatic post-close hooks, `hterm close`, and `hterm fix` are not part of this port. Existing TUI and Raycast launches keep using the TUI backend.
+
+## Herdr TUI fzf project finder
 
 Install the bundled finder plugin after installing `hterm` and `fzf`:
 

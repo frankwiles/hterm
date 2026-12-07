@@ -19,6 +19,7 @@ from hterm.completion import (
     project_completion_lines,
 )
 from hterm.config import Config, load_config
+from hterm.desktop import open_desktop
 from hterm.errors import ConfigurationError, HtermError
 from hterm.lifecycle import workspace_closed
 from hterm.orchestration import (
@@ -28,7 +29,11 @@ from hterm.orchestration import (
     orchestrate,
 )
 from hterm.output import emit_error, emit_success
-from hterm.plugin import install_finder_plugin, install_lifecycle_plugin
+from hterm.plugin import (
+    install_desktop_finder,
+    install_finder_plugin,
+    install_lifecycle_plugin,
+)
 
 DEFAULT_CONFIG_PATH = Path("~/.hterm.toml")
 RESERVED_COMMANDS = frozenset(
@@ -63,6 +68,7 @@ class LaunchRequest:
     config_path: Path
     dry_run: bool
     focus: bool
+    desktop: bool = False
 
 
 def _config_path(value: Path) -> Path:
@@ -75,7 +81,8 @@ def launch(request: LaunchRequest) -> dict[str, Any]:
     project = config.resolve(request.project)
     if request.dry_run:
         return dry_run_result(config, project, focus=request.focus)
-    return orchestrate(config, project, focus=request.focus).to_dict()
+    backend = open_desktop if request.desktop else orchestrate
+    return backend(config, project, focus=request.focus).to_dict()
 
 
 def _run_launch(
@@ -85,6 +92,7 @@ def _run_launch(
     json_output: bool,
     dry_run: bool,
     no_focus: bool,
+    desktop: bool = False,
 ) -> None:
     try:
         data = launch(
@@ -93,6 +101,7 @@ def _run_launch(
                 config_path=_config_path(config),
                 dry_run=dry_run,
                 focus=not no_focus,
+                desktop=desktop,
             )
         )
     except HtermError as error:
@@ -288,6 +297,9 @@ def open_project(
     json_output: bool = typer.Option(False, "--json", help="Emit one JSON result."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Plan without side effects."),
     no_focus: bool = typer.Option(False, "--no-focus", help="Do not focus a terminal."),
+    desktop: bool = typer.Option(
+        False, "--desktop", help="Use the open Herdr Desktop window."
+    ),
 ) -> None:
     """Open a project, or the configured default project."""
     _run_launch(
@@ -296,6 +308,7 @@ def open_project(
         json_output=json_output,
         dry_run=dry_run,
         no_focus=no_focus,
+        desktop=desktop,
     )
 
 
@@ -475,8 +488,48 @@ def show_config_path(
     )
 
 
-finder_app = typer.Typer(help="Install the Herdr fzf project finder.")
+finder_app = typer.Typer(help="Install the Herdr project finder.")
 app.add_typer(finder_app, name="finder")
+
+
+@finder_app.command("install-desktop")
+def finder_install_desktop(
+    config: Path = typer.Option(
+        DEFAULT_CONFIG_PATH, "--config", help="TOML config path."
+    ),
+    hterm_binary: Path | None = typer.Option(
+        None, "--hterm-binary", help="Absolute hterm executable path."
+    ),
+    bind_alt_f: bool = typer.Option(
+        False,
+        "--bind-alt-f",
+        help="Bind Alt+F in the desktop app, replacing its stock picker shortcut.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit one JSON result."),
+) -> None:
+    """Install the native project finder mod for Herdr Desktop."""
+    loaded = _load_or_exit(config, json_output=json_output)
+    try:
+        data = install_desktop_finder(
+            loaded, hterm_binary=hterm_binary, bind_alt_f=bind_alt_f
+        )
+    except HtermError as error:
+        emit_error(error, json_output=json_output)
+        raise typer.Exit(error.exit_code) from error
+    key_message = (
+        f"Bound Alt+F in {data['keys_path']}."
+        if bind_alt_f
+        else f"For Alt+F, set {data['keybinding']} under global in {data['keys_path']}."
+    )
+    emit_success(
+        "install-desktop-finder",
+        data,
+        json_output=json_output,
+        human_message=(
+            f"Installed {data['mod_dir']}. Look for Find hterm Project in the Command Palette.\n"
+            f"{key_message}"
+        ),
+    )
 
 
 @finder_app.command("install-plugin")
