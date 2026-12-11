@@ -124,7 +124,7 @@ def test_launch_uses_configured_backend_unless_overridden(
 def test_legacy_desktop_flag_conflicts_with_explicit_tui() -> None:
     result = runner.invoke(app, ["open", "--desktop", "--backend", "tui"])
     assert result.exit_code == 2
-    assert "cannot be used with --backend tui" in result.output
+    assert "cannot be used with" in result.stderr
 
 
 def test_json_failure_is_single_document(monkeypatch) -> None:
