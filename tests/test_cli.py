@@ -203,7 +203,7 @@ def test_close_uses_calling_workspace_and_routes_dry_run(monkeypatch) -> None:
     assert payload["dry_run"] is True
 
 
-def test_fix_routes_layout_force_and_dry_run(monkeypatch) -> None:
+def test_fix_routes_layout_force_and_dry_run(tmp_path: Path, monkeypatch) -> None:
     calls: list[tuple[str | None, bool, bool]] = []
 
     def fake_fix(_config, *, layout_name, force, dry_run):
@@ -224,7 +224,16 @@ def test_fix_routes_layout_force_and_dry_run(monkeypatch) -> None:
 
     monkeypatch.setattr(app_module, "fix_focused_workspace", fake_fix)
     result = runner.invoke(
-        app, ["fix", "--layout=ops", "--force", "--dry-run", "--json"]
+        app,
+        [
+            "fix",
+            "--config",
+            str(tmp_path / "missing.toml"),
+            "--layout=ops",
+            "--force",
+            "--dry-run",
+            "--json",
+        ],
     )
 
     assert result.exit_code == 0, result.output

@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from hterm.cli.app import app
 from hterm.config import load_config
-from hterm.desktop import open_desktop
+from hterm.desktop import fix_desktop, open_desktop
 from hterm.errors import HtermError
 from hterm.plugin import install_desktop_finder
 from hterm.process import ProcessResult
@@ -141,6 +141,114 @@ def test_desktop_cli_reports_closed_window_before_hooks(tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "desktop_not_running"
     assert len(runner.calls) == 1
+
+
+@pytest.fixture
+def desktop_fix_case(tmp_path: Path):
+    path = tmp_path / "hterm.toml"
+    path.write_text("""
+version = 1
+default = "demo"
+[settings]
+backend = "desktop"
+[[layouts.coding.tabs]]
+name = "code"
+command = "pi"
+focus = true
+[[layouts.coding.tabs]]
+name = "shell"
+[projects.demo]
+cwd = "."
+""")
+    space = {
+        "id": "target",
+        "name": "demo-worktree",
+        "active": True,
+        "machine": None,
+        "folder": str(tmp_path),
+        "tabs": [
+            {"id": "keep", "name": "shell"},
+            {"id": "extra", "name": "scratch", "active": True},
+        ],
+    }
+    return load_config(path), space
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_fix_desktop_creates_missing_tabs_in_active_space(desktop_fix_case, force):
+    config, space = desktop_fix_case
+    after = {
+        **space,
+        "tabs": [
+            *space["tabs"],
+            {
+                "id": "new",
+                "name": "code",
+                "terminals": [{"terminal": "t1", "pane": "p1"}],
+            },
+        ],
+    }
+    replies: list[ProcessResult | BaseException] = [
+        response({"spaces": [{**space, "id": "unrelated", "active": False}, space]}),
+        response({"space": "target", "tab": "new", "terminal": "t1"}),
+        response({"spaces": [after]}),
+        response({}),
+    ]
+    if force:
+        replies.append(response({}))
+    runner = FakeRunner(replies)
+    result = fix_desktop(config, force=force, runner=runner)
+
+    assert result.workspace_id == "target"
+    assert [tab.tab_id for tab in result.kept] == ["keep"]
+    assert [tab.pane_id for tab in result.created] == ["p1"]
+    assert [tab.tab_id for tab in result.closed] == (["extra"] if force else [])
+    assert [tab.tab_id for tab in result.retained_extras] == (
+        [] if force else ["extra"]
+    )
+    commands = [
+        (argv[2], json.loads(argv[3])) for argv, *_ in runner.calls if argv[1] == "do"
+    ]
+    assert commands == [
+        (
+            "tab.new",
+            {
+                "space": "target",
+                "name": "code",
+                "folder": str(config.path.parent),
+                "focus": False,
+                "argv": ["/bin/zsh", "-c", "pi"],
+            },
+        ),
+        ("tab.select", {"id": "new"}),
+        *([("tab.close", {"id": "extra"})] if force else []),
+    ]
+
+
+def test_fix_cli_uses_desktop_default_and_previews_without_writes(
+    desktop_fix_case, monkeypatch
+):
+    config, space = desktop_fix_case
+    runner = FakeRunner([response({"spaces": [space]})])
+    monkeypatch.setattr("hterm.desktop.SubprocessRunner", lambda: runner)
+    result = CliRunner().invoke(
+        app, ["fix", "--config", str(config.path), "--dry-run", "--force", "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["backend"] == "desktop"
+    assert data["workspace_id"] == "target"
+    assert data["missing"] == ["code"]
+    assert [tab["tab_id"] for tab in data["closed"]] == ["extra"]
+    assert [argv[1:] for argv, *_ in runner.calls] == [("ls",)]
+
+
+def test_fix_desktop_rejects_remote_space_before_mutating(desktop_fix_case):
+    config, space = desktop_fix_case
+    runner = FakeRunner([response({"spaces": [{**space, "machine": "remote"}]})])
+    with pytest.raises(HtermError, match="only supports local Desktop spaces"):
+        fix_desktop(config, runner=runner)
+    assert [argv[1:] for argv, *_ in runner.calls] == [("ls",)]
 
 
 def test_desktop_finder_install_and_bind(tmp_path, monkeypatch):

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from hterm.config import Config, LayoutTab, Project, Tab
+from hterm.config import Config, Layout, LayoutTab, Project, Tab
 from hterm.errors import HtermError
 from hterm.lifecycle import LifecycleStore
 from hterm.presentation import (
@@ -572,7 +572,7 @@ def dry_run_result(config: Config, project: Project, *, focus: bool) -> dict[str
     }
 
 
-def _project_for_workspace(
+def project_for_workspace(
     config: Config, workspace: FocusedWorkspace
 ) -> Project | None:
     """Match paths before labels so linked worktrees resolve to their project."""
@@ -626,7 +626,7 @@ def close_current_workspace(
     workspace = (
         herdr.workspace(workspace_id) if workspace_id else herdr.focused_workspace()
     )
-    project = _project_for_workspace(config, workspace)
+    project = project_for_workspace(config, workspace)
     if project is None:
         raise HtermError(
             "workspace_project_not_found",
@@ -647,6 +647,18 @@ def close_current_workspace(
     )
 
 
+def resolve_fix_layout(config: Config, layout_name: str | None) -> Layout:
+    selected_layout = layout_name or config.settings.fix_layout
+    try:
+        return config.layouts[selected_layout]
+    except KeyError:
+        raise HtermError(
+            "layout_not_found",
+            f"Unknown layout: {selected_layout}",
+            {"layout": selected_layout, "config_path": str(config.path)},
+        ) from None
+
+
 def fix_focused_workspace(
     config: Config,
     *,
@@ -655,29 +667,51 @@ def fix_focused_workspace(
     dry_run: bool = False,
     runner: ProcessRunner | None = None,
 ) -> FixResult:
-    """Reconcile the focused workspace with a named layout."""
-    selected_layout = layout_name or config.settings.fix_layout
-    try:
-        layout = config.layouts[selected_layout]
-    except KeyError:
-        raise HtermError(
-            "layout_not_found",
-            f"Unknown layout: {selected_layout}",
-            {"layout": selected_layout, "config_path": str(config.path)},
-        ) from None
-
-    active_runner = runner or SubprocessRunner()
-    herdr = HerdrClient(config.settings.herdr_binary, active_runner)
+    """Reconcile the focused TUI workspace with a named layout."""
+    layout = resolve_fix_layout(config, layout_name)
+    herdr = HerdrClient(config.settings.herdr_binary, runner or SubprocessRunner())
     workspace = herdr.focused_workspace()
-    project = _project_for_workspace(config, workspace)
+    workspace_id = workspace.workspace_id
+    project = project_for_workspace(config, workspace)
     cwd = workspace.checkout_path or (project.cwd if project is not None else None)
     if cwd is None:
-        cwd = herdr.focused_pane_cwd(workspace.workspace_id)
+        cwd = herdr.focused_pane_cwd(workspace_id)
 
-    # Empty layouts have the same meaning as project launches with no tabs: keep
-    # one interactive shell rooted at the workspace/worktree directory.
+    def create_tab(tab: Tab) -> CreatedTab:
+        tab_id, pane_id = herdr.create_tab(workspace_id, tab)
+        if tab.command:
+            herdr.run_pane(pane_id, tab.command)
+        return CreatedTab(tab.name, tab_id, pane_id)
+
+    return reconcile_tabs(
+        workspace_id,
+        layout,
+        project,
+        cwd,
+        herdr.tabs(workspace_id),
+        force=force,
+        dry_run=dry_run,
+        create_tab=create_tab,
+        select_tab=lambda tab_id: herdr.focus(workspace_id, tab_id),
+        close_tab=herdr.close_tab,
+    )
+
+
+def reconcile_tabs(
+    workspace_id: str,
+    layout: Layout,
+    project: Project | None,
+    cwd: Path,
+    existing: tuple[ExistingTab, ...],
+    *,
+    force: bool,
+    dry_run: bool,
+    create_tab: Callable[[Tab], CreatedTab],
+    select_tab: Callable[[str], None],
+    close_tab: Callable[[str], None],
+) -> FixResult:
+    # Empty layouts mean one interactive shell rooted at the workspace directory.
     definitions = layout.tabs or (LayoutTab(None, None, None),)
-    existing = herdr.tabs(workspace.workspace_id)
     matches, extras = _match_layout_tabs(definitions, existing)
     missing_definitions = tuple(
         definition
@@ -698,8 +732,8 @@ def fix_focused_workspace(
             None,
         )
         return FixResult(
-            workspace.workspace_id,
-            selected_layout,
+            workspace_id,
+            layout.name,
             project.name if project is not None else None,
             cwd,
             kept,
@@ -722,12 +756,9 @@ def fix_focused_workspace(
             definition.cwd or cwd,
             definition.focus,
         )
-        tab_id, pane_id = herdr.create_tab(workspace.workspace_id, tab)
-        created_tab = CreatedTab(tab.name, tab_id, pane_id)
+        created_tab = create_tab(tab)
         created.append(created_tab)
         created_by_index[index] = created_tab
-        if tab.command:
-            herdr.run_pane(pane_id, tab.command)
 
     focus_id: str | None = None
     for index, definition in enumerate(definitions):
@@ -739,13 +770,13 @@ def fix_focused_workspace(
         )
         break
     if focus_id is not None:
-        herdr.focus(workspace.workspace_id, focus_id)
+        select_tab(focus_id)
     for tab in to_close:
-        herdr.close_tab(tab.tab_id)
+        close_tab(tab.tab_id)
 
     return FixResult(
-        workspace.workspace_id,
-        selected_layout,
+        workspace_id,
+        layout.name,
         project.name if project is not None else None,
         cwd,
         kept,

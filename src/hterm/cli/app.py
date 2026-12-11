@@ -19,7 +19,7 @@ from hterm.completion import (
     project_completion_lines,
 )
 from hterm.config import RESERVED_NAMES, Backend, Config, load_config
-from hterm.desktop import open_desktop
+from hterm.desktop import fix_desktop, open_desktop
 from hterm.errors import ConfigurationError, HtermError
 from hterm.lifecycle import workspace_closed
 from hterm.orchestration import (
@@ -356,33 +356,40 @@ def fix_workspace(
     force: bool = typer.Option(
         False, "--force", help="Close tabs that are not part of the layout."
     ),
+    backend: Backend | None = typer.Option(
+        None, "--backend", help="Override settings.backend."
+    ),
     config: Path = typer.Option(
         DEFAULT_CONFIG_PATH, "--config", help="TOML config path."
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit one JSON result."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Plan without side effects."),
 ) -> None:
-    """Reconcile the currently focused Herdr workspace with a named layout."""
+    """Reconcile the active Herdr workspace or Desktop space with a named layout."""
     loaded = _load_or_exit(config, json_output=json_output)
+    selected_backend = backend or loaded.settings.backend
+    desktop = selected_backend == Backend.DESKTOP
+    fixer = fix_desktop if desktop else fix_focused_workspace
     try:
-        data = fix_focused_workspace(
-            loaded, layout_name=layout, force=force, dry_run=dry_run
-        ).to_dict()
+        data = fixer(loaded, layout_name=layout, force=force, dry_run=dry_run).to_dict()
     except HtermError as error:
         emit_error(error, json_output=json_output)
         raise typer.Exit(error.exit_code) from error
-    selected = data["layout"]
-    verb = "Would fix" if dry_run else "Fixed"
+    data["backend"] = selected_backend.value
+    target = "Desktop space" if desktop else "TUI workspace"
+    added = len(data["missing"] if dry_run else data["created"])
+    closed = len(data["closed"])
+    label = f"{target} {data['workspace_id']} (layout {data['layout']!r})"
+    if not (added or closed):
+        message = f"{label}: no tabs to add or close"
+    elif dry_run:
+        message = f"{label}: would add {added} and close {closed} tab(s)"
+    else:
+        message = f"{label}: added {added} and closed {closed} tab(s)"
     extras = len(data["retained_extras"])
-    suffix = (
-        f"; retained {extras} extra tab(s) (use --force to close)" if extras else ""
-    )
-    emit_success(
-        "fix",
-        data,
-        json_output=json_output,
-        human_message=f"{verb} workspace {data['workspace_id']} with layout {selected!r}{suffix}",
-    )
+    if extras:
+        message += f"; retained {extras} extra tab(s) (use --force to close)"
+    emit_success("fix", data, json_output=json_output, human_message=message)
 
 
 def _load_or_exit(path: Path, *, json_output: bool) -> Config:

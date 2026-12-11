@@ -118,7 +118,7 @@ hterm example --dry-run            # inspect the launch without side effects
 
 `hterm close` uses `HERDR_WORKSPACE_ID` when run inside a Herdr pane, so it closes the calling pane's workspace rather than whichever workspace another client happens to have focused. Outside Herdr it closes the focused workspace. The workspace must match a project in the active hterm configuration. Herdr closes all tabs and panes and terminates their shells, agents, and child processes; the existing `workspace.closed` lifecycle event still runs the project's configured post-hook. Use `--dry-run` to verify the target without closing it.
 
-`hterm fix` finds the focused Herdr workspace and reconciles its tabs with `settings.fix_layout` (default: `coding`), or the layout passed with `--layout`. Matching tabs are preserved and missing tabs are created; extra tabs are retained unless `--force` is supplied. For linked worktrees, inherited tab directories use the active checkout rather than the project's repository root. Fixing does not run project hooks. Use `--dry-run` to inspect the plan.
+`hterm fix` reconciles the focused TUI workspace or active local Desktop space with `settings.fix_layout` (default: `coding`), or the layout passed with `--layout`. It uses `settings.backend`, or `--backend tui|desktop` to override it. Matching tabs are preserved and missing tabs are created; extra tabs are retained unless `--force` is supplied. In the TUI, linked worktrees use the active checkout for inherited tab directories. On Desktop, new tabs inherit the space's folder. Fixing does not run project hooks. Use `hterm fix --backend desktop --dry-run --json` to inspect the plan before changing tabs.
 
 `--config PATH`, `--json`, and `--no-focus` are supported for launches. If a Herdr workspace already has the project's label, hterm reuses it instead of running hooks or creating and configuring another workspace; with focus enabled, it focuses that workspace and returns `"reused": true`. If duplicate labels exist, hterm deterministically prefers the focused workspace, then the lowest workspace number.
 
@@ -148,7 +148,7 @@ Press **Alt+F** (Option+F on macOS), or open Herdr's Command Palette and choose 
 
 `--bind-alt-f` replaces the stock desktop picker's global Alt+F binding without changing its other shortcuts. It refuses a custom Alt+F binding; omit the flag for a palette-only install, or set `"alt-f": "mod.open:hterm-finder"` under `global` in Herdr's `keys.json` yourself. The installer records the absolute `hterm` executable and config paths. Pass `--hterm-binary` or `--config` to override them. It honors `HERDR_APP_HOME` (default `~/.config/herdr-app`).
 
-The picker calls `hterm open --backend desktop PROJECT`. This launch mode requires an open desktop window and creates or reuses a **local** space. It uses the same project tab definitions and pre/setup hooks; tab command strings run through `/bin/zsh -c`. Desktop does not support worktree integration or automatic post-close hooks. `hterm close` and `hterm fix` still target the TUI, even when Desktop is the launch default.
+The picker calls `hterm open --backend desktop PROJECT`. This launch mode requires an open desktop window and creates or reuses a **local** space. It uses the same project tab definitions and pre/setup hooks; tab command strings run through `/bin/zsh -c`. Desktop does not support worktree integration or automatic post-close hooks. `hterm close` still targets the TUI, even when Desktop is the launch default.
 
 ## Herdr TUI fzf project finder
 

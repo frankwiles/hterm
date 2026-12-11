@@ -126,6 +126,7 @@ _hterm() {
           ;;
         fix)
           _arguments '--layout=[named layout]:layout' '--force[close extra tabs]' \
+            '--backend=[frontend to fix]:backend:(tui desktop)' \
             '--config=[configuration file]:configuration file:_files' \
             '--json[emit one JSON result]' '--dry-run[plan without side effects]'
           ;;

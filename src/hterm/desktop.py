@@ -1,4 +1,4 @@
-"""Launch configured projects in an already-open Herdr Desktop window."""
+"""Launch and reconcile local spaces in an already-open Herdr Desktop window."""
 
 from __future__ import annotations
 
@@ -12,7 +12,17 @@ from typing import Any
 
 from hterm.config import Config, Project, Tab
 from hterm.errors import HtermError
-from hterm.orchestration import CreatedTab, WorkspaceResult, run_hook
+from hterm.orchestration import (
+    CreatedTab,
+    ExistingTab,
+    FixResult,
+    FocusedWorkspace,
+    WorkspaceResult,
+    project_for_workspace,
+    reconcile_tabs,
+    resolve_fix_layout,
+    run_hook,
+)
 from hterm.process import ProcessRunner, SubprocessRunner
 
 
@@ -118,6 +128,78 @@ def _created_tabs(
             raise _invalid()
         results.append(CreatedTab(definition.name, tab_id, pane_id))
     return tuple(results)
+
+
+def fix_desktop(
+    config: Config,
+    *,
+    layout_name: str | None = None,
+    force: bool = False,
+    dry_run: bool = False,
+    runner: ProcessRunner | None = None,
+) -> FixResult:
+    layout = resolve_fix_layout(config, layout_name)
+    client = DesktopClient(runner or SubprocessRunner())
+    active = [space for space in client.spaces() if space.get("active") is True]
+    if not active:
+        raise HtermError(
+            "desktop_no_active_space", "Select a Herdr Desktop space first"
+        )
+    if len(active) != 1:
+        raise _invalid()
+    space = active[0]
+    if space.get("machine") is not None:
+        raise HtermError(
+            "desktop_remote_space", "hterm fix only supports local Desktop spaces"
+        )
+    space_id = _id(space, "id")
+    folder = space.get("folder")
+    cwd = Path(folder).expanduser() if isinstance(folder, str) and folder else None
+    if cwd is not None:
+        cwd = cwd.resolve() if cwd.is_absolute() and cwd.is_dir() else None
+    project = project_for_workspace(
+        config, FocusedWorkspace(space_id, _id(space, "name"), cwd, None)
+    )
+    if cwd is None:
+        if project is None:
+            raise HtermError(
+                "desktop_space_folder_missing",
+                "The active Desktop space has no local folder",
+            )
+        cwd = project.cwd
+    existing = tuple(
+        ExistingTab(_id(tab, "name"), _id(tab, "id"), number, tab.get("active") is True)
+        for number, tab in enumerate(_records(space.get("tabs")), start=1)
+    )
+
+    def create_tab(tab: Tab) -> CreatedTab:
+        response = client.do("tab.new", name=tab.name, space=space_id, **_tab_args(tab))
+        if _id(response, "space") != space_id:
+            raise _invalid()
+        snapshot = next((s for s in client.spaces() if s.get("id") == space_id), None)
+        if snapshot is None:
+            raise _invalid()
+        return _created_tabs(snapshot, [(tab, response)])[0]
+
+    def select_tab(tab_id: str) -> None:
+        client.do("tab.select", id=tab_id)
+
+    def close_tab(tab_id: str) -> None:
+        # Don't authorize closing the whole space if this became its last tab.
+        client.do("tab.close", id=tab_id)
+
+    return reconcile_tabs(
+        space_id,
+        layout,
+        project,
+        cwd,
+        existing,
+        force=force,
+        dry_run=dry_run,
+        create_tab=create_tab,
+        select_tab=select_tab,
+        close_tab=close_tab,
+    )
 
 
 def open_desktop(
