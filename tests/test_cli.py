@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from hterm.cli import app as app_module
 from hterm.cli.app import LaunchRequest, app
+from hterm.config import load_config
 from hterm.errors import HtermError
 from hterm.orchestration import CloseResult, FixResult, WorkspaceResult
 
@@ -271,33 +272,48 @@ def test_add_creates_config_and_prompts_for_project_fields(
     result = runner.invoke(
         app,
         ["add", "--config", str(config_path)],
-        input="\nDemo Workspace\n\n0\n",
+        input="\nDemo Workspace\n\n\n",
+        catch_exceptions=False,
     )
 
     assert result.exit_code == 0, result.output
-    contents = config_path.read_text()
-    assert '[projects."home"]' not in contents
-    assert "[projects.home]" in contents
-    assert '[projects."demo"]' in contents
-    assert f'cwd = "{project_dir}"' in contents
-    assert 'label = "Demo Workspace"' in contents
-    assert "layout =" not in contents
+    config = load_config(config_path)
+    assert config.resolve().name == "home"
+    project = config.resolve("demo")
+    assert project.cwd == project_dir
+    assert project.label == "Demo Workspace"
+    assert project.layout is None
     assert "Added project 'demo'" in result.stdout
 
 
-def test_add_reprompts_for_duplicate_name_and_selects_layout(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize(
+    ("layout_input", "expected_layout", "prompt_count"),
+    [
+        ("\n", None, 1),
+        ("0\n", None, 1),
+        ("1\n", "coding", 1),
+        ("ops\n-1\n3\n2\n", "ops", 4),
+    ],
+)
+def test_add_reprompts_for_duplicate_name_and_validates_layout(
+    tmp_path: Path,
+    monkeypatch,
+    layout_input: str,
+    expected_layout: str | None,
+    prompt_count: int,
 ) -> None:
     project_dir = tmp_path / "demo"
     project_dir.mkdir()
     monkeypatch.chdir(project_dir)
     config_path = tmp_path / "hterm.toml"
-    config_path.write_text(
-        f'''version = 1
+    existing = f'''version = 1
 default = "home"
 
 [[layouts.coding.tabs]]
 name = "shell"
+
+[[layouts.ops.tabs]]
+name = "ops"
 
 [projects.home]
 cwd = "~"
@@ -305,20 +321,24 @@ cwd = "~"
 [projects.demo]
 cwd = "{project_dir}"
 '''
-    )
+    config_path.write_text(existing)
 
     result = runner.invoke(
         app,
         ["add", "--config", str(config_path)],
-        input="\nfresh\n\n\n1\n",
+        input=f"\nfresh\n\n\n{layout_input}",
+        catch_exceptions=False,
     )
 
     assert result.exit_code == 0, result.output
-    assert "already used or reserved" in result.output
-    contents = config_path.read_text()
-    assert '[projects."fresh"]' in contents
-    assert 'label = "fresh"' in contents
-    assert 'layout = "coding"' in contents
+    assert "already used or reserved" in result.stderr
+    assert "  0. None\n  1. coding\n  2. ops\n" in result.stdout
+    assert result.stdout.count("Layout [0]:") == prompt_count
+    assert config_path.read_text().startswith(existing)
+    project = load_config(config_path).resolve("fresh")
+    assert project.label == "fresh"
+    assert project.cwd == project_dir
+    assert project.layout == expected_layout
 
 
 def test_invalid_usage_exits_two() -> None:

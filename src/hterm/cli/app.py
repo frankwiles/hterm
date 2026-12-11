@@ -227,12 +227,11 @@ def _prompt_layout(config: Config) -> str | None:
     typer.echo("  0. None")
     for index, layout in enumerate(layouts, start=1):
         typer.echo(f"  {index}. {layout}")
-    selection = typer.prompt(
-        "Layout",
-        default=0,
-        type=click.IntRange(0, len(layouts)),
-    )
-    return None if selection == 0 else layouts[selection - 1]
+    while True:
+        selection = typer.prompt("Layout", default=0, type=int)
+        if 0 <= selection <= len(layouts):
+            return None if selection == 0 else layouts[selection - 1]
+        typer.echo(f"Choose a layout number between 0 and {len(layouts)}.", err=True)
 
 
 def _project_toml(name: str, cwd: Path, label: str, layout: str | None) -> str:
