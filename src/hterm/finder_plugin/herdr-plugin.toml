@@ -1,6 +1,6 @@
 id = "hterm.finder"
 name = "hterm Project Finder"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.8.0"
 description = "Filter hterm projects with fzf and open one from a Herdr popup"
 platforms = ["macos"]

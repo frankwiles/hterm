@@ -2,6 +2,7 @@ version = 1
 default = "home"
 
 [settings]
+backend = "tui"  # "desktop" to launch into an open Herdr Desktop window by default
 herdr_binary = "/opt/homebrew/bin/herdr"
 ghostty_app = "/Applications/Ghostty.app"
 aerospace_binary = "/opt/homebrew/bin/aerospace"

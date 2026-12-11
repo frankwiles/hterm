@@ -49,8 +49,21 @@ focus = true
 def test_missing_config_uses_home_default(tmp_path: Path) -> None:
     config = load_config(tmp_path / "missing.toml")
     assert config.default == "home"
+    assert config.settings.backend == "tui"
     assert config.resolve().cwd == Path.home().resolve()
     assert config.resolve().tabs == ()
+
+
+@pytest.mark.parametrize("backend", ['"both"', '"unknown"', "true", '["tui"]'])
+def test_invalid_backend_reports_settings_field(tmp_path: Path, backend: str) -> None:
+    config = tmp_path / "hterm.toml"
+    config.write_text(
+        f'version = 1\n[settings]\nbackend = {backend}\n[projects.home]\ncwd = "."\n'
+    )
+
+    with pytest.raises(ConfigurationError, match="settings.backend") as invalid:
+        load_config(config)
+    assert invalid.value.details["field"] == "settings.backend"
 
 
 def test_loads_full_project_and_inherits_tab_cwd(tmp_path: Path) -> None:

@@ -71,6 +71,7 @@ _hterm_commands() {
     'fix:reconcile the focused workspace with a layout'
     'list:list configured projects'
     'check:validate configuration or a project'
+    'setup:set up Herdr integrations'
     'completion:generate shell completion code'
     'config:inspect configuration'
     'finder:install the Herdr fzf project finder'
@@ -90,6 +91,7 @@ _hterm() {
     '--json[emit one JSON result]' \
     '--dry-run[plan without side effects]' \
     '--no-focus[do not focus a terminal]' \
+    '--backend=[launch backend]:backend:(tui desktop)' \
     '1:command or project:->first' \
     '*::argument:->args'
 
@@ -104,13 +106,19 @@ _hterm() {
           _arguments '--config=[configuration file]:configuration file:_files'
           ;;
         open)
-          if (( CURRENT == 3 )); then
-            _hterm_projects
-          else
-            _arguments '--config=[configuration file]:configuration file:_files' \
-              '--json[emit one JSON result]' '--dry-run[plan without side effects]' \
-              '--no-focus[do not focus a terminal]'
-          fi
+          _arguments '--config=[configuration file]:configuration file:_files' \
+            '--json[emit one JSON result]' '--dry-run[plan without side effects]' \
+            '--no-focus[do not focus a terminal]' \
+            '--backend=[launch backend]:backend:(tui desktop)' \
+            '--desktop[use Herdr Desktop]' '1:project:_hterm_projects'
+          ;;
+        setup)
+          _arguments '--config=[configuration file]:configuration file:_files' \
+            '--backend=[frontend to set up]:backend:(tui desktop both)' \
+            '--hterm-binary=[absolute hterm executable]:executable:_files' \
+            '--fzf-binary=[absolute fzf executable]:executable:_files' \
+            '--bind-alt-f[bind Desktop Option+F]' \
+            '--lifecycle[install the TUI lifecycle plugin]' '--json[emit one JSON result]'
           ;;
         close)
           _arguments '--config=[configuration file]:configuration file:_files' \
@@ -118,6 +126,7 @@ _hterm() {
           ;;
         fix)
           _arguments '--layout=[named layout]:layout' '--force[close extra tabs]' \
+            '--backend=[frontend to fix]:backend:(tui desktop)' \
             '--config=[configuration file]:configuration file:_files' \
             '--json[emit one JSON result]' '--dry-run[plan without side effects]'
           ;;
@@ -146,7 +155,7 @@ _hterm() {
           ;;
         finder)
           if (( CURRENT == 3 )); then
-            _values 'finder command' install-plugin
+            _values 'finder command' install-plugin install-desktop
           else
             _arguments '--config=[configuration file]:configuration file:_files' \
               '--hterm-binary=[absolute hterm executable]:executable:_files' \
@@ -166,7 +175,8 @@ _hterm() {
         *)
           _arguments '--config=[configuration file]:configuration file:_files' \
             '--json[emit one JSON result]' '--dry-run[plan without side effects]' \
-            '--no-focus[do not focus a terminal]'
+            '--no-focus[do not focus a terminal]' \
+            '--backend=[launch backend]:backend:(tui desktop)'
           ;;
       esac
       ;;

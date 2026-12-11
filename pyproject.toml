@@ -1,6 +1,6 @@
 [project]
 name = "hterm"
-version = "0.1.0"
+version = "0.2.0"
 description = "Raycast extension for launching common herdr workspaces"
 authors = [
     {name = "Frank Wiles"}

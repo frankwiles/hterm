@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from hterm.cli import app as app_module
 from hterm.cli.app import LaunchRequest, app
 from hterm.errors import HtermError
-from hterm.orchestration import CloseResult, FixResult
+from hterm.orchestration import CloseResult, FixResult, WorkspaceResult
 
 runner = CliRunner()
 
@@ -25,7 +26,7 @@ def test_help() -> None:
 def test_version() -> None:
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0
-    assert result.stdout == "hterm 0.1.0\n"
+    assert result.stdout == "hterm 0.2.0\n"
 
 
 def test_default_project_routing(monkeypatch) -> None:
@@ -58,15 +59,72 @@ def test_shorthand_and_canonical_route_identically(monkeypatch) -> None:
     assert requests[0].config_path == Path("other.toml").resolve()
 
 
-def test_json_success_is_single_document() -> None:
-    result = runner.invoke(app, ["home", "--dry-run", "--json"])
+def test_json_success_is_single_document(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app, ["home", "--config", str(tmp_path / "missing.toml"), "--dry-run", "--json"]
+    )
 
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
     assert payload["action"] == "open"
     assert payload["project"] == "home"
+    assert payload["backend"] == "tui"
     assert result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], "desktop"),
+        (["demo"], "desktop"),
+        (["open", "demo"], "desktop"),
+        (["--backend", "tui"], "tui"),
+        (["demo", "--backend", "tui"], "tui"),
+        (["open", "--backend", "tui", "--", "demo"], "tui"),
+    ],
+)
+def test_launch_uses_configured_backend_unless_overridden(
+    tmp_path: Path, monkeypatch, args: list[str], expected: str
+) -> None:
+    config = tmp_path / "hterm.toml"
+    config.write_text(
+        'version = 1\ndefault = "demo"\n[settings]\nbackend = "desktop"\n'
+        '[projects.demo]\ncwd = "."\n'
+    )
+    calls = []
+
+    def opener(name):
+        def run(_config, project, *, focus):
+            calls.append((name, project.name, focus))
+            return WorkspaceResult(project.name, "workspace", ())
+
+        return run
+
+    monkeypatch.setattr(app_module, "open_desktop", opener("desktop"))
+    monkeypatch.setattr(app_module, "orchestrate", opener("tui"))
+    options = ["--config", str(config), "--json"]
+    if "--" in args:
+        end = args.index("--")
+        command = [*args[:end], *options, *args[end:]]
+    else:
+        command = [*args, *options]
+    result = runner.invoke(app, command)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["backend"] == expected
+    assert calls == [(expected, "demo", True)]
+
+    calls.clear()
+    result = runner.invoke(app, ["demo", *options, "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["backend"] == "desktop"
+    assert calls == []
+
+
+def test_legacy_desktop_flag_conflicts_with_explicit_tui() -> None:
+    result = runner.invoke(app, ["open", "--desktop", "--backend", "tui"])
+    assert result.exit_code == 2
+    assert "cannot be used with" in result.stderr
 
 
 def test_json_failure_is_single_document(monkeypatch) -> None:
@@ -145,7 +203,7 @@ def test_close_uses_calling_workspace_and_routes_dry_run(monkeypatch) -> None:
     assert payload["dry_run"] is True
 
 
-def test_fix_routes_layout_force_and_dry_run(monkeypatch) -> None:
+def test_fix_routes_layout_force_and_dry_run(tmp_path: Path, monkeypatch) -> None:
     calls: list[tuple[str | None, bool, bool]] = []
 
     def fake_fix(_config, *, layout_name, force, dry_run):
@@ -166,7 +224,16 @@ def test_fix_routes_layout_force_and_dry_run(monkeypatch) -> None:
 
     monkeypatch.setattr(app_module, "fix_focused_workspace", fake_fix)
     result = runner.invoke(
-        app, ["fix", "--layout=ops", "--force", "--dry-run", "--json"]
+        app,
+        [
+            "fix",
+            "--config",
+            str(tmp_path / "missing.toml"),
+            "--layout=ops",
+            "--force",
+            "--dry-run",
+            "--json",
+        ],
     )
 
     assert result.exit_code == 0, result.output

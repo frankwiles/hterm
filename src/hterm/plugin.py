@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -17,6 +18,9 @@ PLUGIN_ID = "hterm.lifecycle"
 PLUGIN_ROOT = Path(__file__).parent / "herdr_plugin"
 FINDER_PLUGIN_ID = "hterm.finder"
 FINDER_PLUGIN_ROOT = Path(__file__).parent / "finder_plugin"
+DESKTOP_FINDER_ROOT = Path(__file__).parent / "desktop_finder"
+DESKTOP_FINDER_ID = "hterm-finder"
+DESKTOP_FINDER_KEY = f"mod.open:{DESKTOP_FINDER_ID}"
 
 FINDER_KEYBINDING = """[[keys.command]]
 key = "prefix+f"
@@ -158,6 +162,81 @@ def install_lifecycle_plugin(
     )
     result["hterm_binary"] = str(executable)
     return result
+
+
+def install_desktop_finder(
+    config: Config,
+    *,
+    hterm_binary: Path | None = None,
+    bind_alt_f: bool = False,
+) -> dict[str, Any]:
+    """Install the native mod, optionally replacing the stock Alt+F picker."""
+    executable = current_hterm_executable(hterm_binary)
+    home = (
+        Path(os.environ.get("HERDR_APP_HOME") or "~/.config/herdr-app")
+        .expanduser()
+        .absolute()
+    )
+    mod = home / "mods" / DESKTOP_FINDER_ID
+    preferences = mod / "hterm.json"
+    keys_path = home / "keys.json"
+    try:
+        keys = _desktop_keys(keys_path) if bind_alt_f else None
+        files = {
+            name: (DESKTOP_FINDER_ROOT / name).read_text(encoding="utf-8")
+            for name in ("main.js", "search.js", "mod.json")
+        }
+        if mod.exists() and (mod.is_symlink() or not preferences.is_file()):
+            raise HtermError(
+                "desktop_mod_conflict", f"Refusing to replace existing mod: {mod}"
+            )
+        mod.mkdir(parents=True, exist_ok=True)
+        files["hterm.json"] = (
+            json.dumps({"binary": str(executable), "config": str(config.path)}) + "\n"
+        )
+        for name, contents in files.items():
+            temporary = mod / f".{name}.{os.getpid()}.tmp"
+            temporary.write_text(contents, encoding="utf-8")
+            temporary.replace(mod / name)
+        if keys is not None:
+            temporary = home / f".keys.json.{os.getpid()}.tmp"
+            temporary.write_text(
+                json.dumps(keys, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            temporary.replace(keys_path)
+    except OSError as exc:
+        raise HtermError(
+            "desktop_mod_install_failed", f"Unable to install {mod}: {exc}"
+        ) from exc
+    return {
+        "mod_dir": str(mod),
+        "keys_path": str(keys_path),
+        "keybinding": f'"alt-f": "{DESKTOP_FINDER_KEY}"',
+        "bound_alt_f": bind_alt_f,
+    }
+
+
+def _desktop_keys(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise HtermError(
+            "desktop_keys_missing", f"Open Herdr Desktop to generate {path} first"
+        )
+    try:
+        keys = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise HtermError("desktop_keys_invalid", f"Invalid JSON in {path}") from exc
+    if not isinstance(keys, dict) or not isinstance(keys.get("global", {}), dict):
+        raise HtermError(
+            "desktop_keys_invalid", f"Invalid global keybindings in {path}"
+        )
+    existing = keys.setdefault("global", {}).get("alt-f")
+    if existing not in (None, "mod.open:picker", DESKTOP_FINDER_KEY):
+        raise HtermError(
+            "desktop_key_conflict",
+            f"Alt+F is already customized in {path}; bind it manually",
+        )
+    keys["global"]["alt-f"] = DESKTOP_FINDER_KEY
+    return keys
 
 
 def install_finder_plugin(
