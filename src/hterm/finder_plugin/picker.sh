@@ -55,4 +55,4 @@ fi
 project=$(printf '%s\n' "$selection" | cut -f 1)
 [ -n "$project" ] || exit 0
 
-exec "$hterm_bin" open "$project" --config "$config_path"
+exec "$hterm_bin" open --backend tui --config "$config_path" -- "$project"

@@ -6,6 +6,7 @@ import os
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -24,12 +25,19 @@ RESERVED_NAMES = frozenset(
         "config",
         "finder",
         "lifecycle",
+        "setup",
     }
 )
 
 
+class Backend(StrEnum):
+    TUI = "tui"
+    DESKTOP = "desktop"
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
+    backend: Backend = Backend.TUI
     herdr_binary: Path = Path("/opt/homebrew/bin/herdr")
     ghostty_app: Path = Path("/Applications/Ghostty.app")
     aerospace_binary: Path = Path("/opt/homebrew/bin/aerospace")
@@ -166,6 +174,14 @@ def _directory(value: Any, field: str, config_path: Path) -> Path:
 def _settings(data: Any, path: Path) -> Settings:
     table = _table(data or {}, "settings", path)
     defaults = Settings()
+    try:
+        backend = Backend(table.get("backend", defaults.backend))
+    except ValueError:
+        raise _error(
+            'settings.backend must be "tui" or "desktop"',
+            path=path,
+            field="settings.backend",
+        ) from None
     timeout = table.get("hook_timeout_seconds", defaults.hook_timeout_seconds)
     if (
         not isinstance(timeout, int | float)
@@ -199,6 +215,7 @@ def _settings(data: Any, path: Path) -> Settings:
         return _path(table.get(key, str(default)), f"settings.{key}", path)
 
     return Settings(
+        backend=backend,
         herdr_binary=setting_path("herdr_binary", defaults.herdr_binary),
         ghostty_app=setting_path("ghostty_app", defaults.ghostty_app),
         aerospace_binary=setting_path("aerospace_binary", defaults.aerospace_binary),

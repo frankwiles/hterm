@@ -344,9 +344,12 @@ fi
     assert completed.returncode == 0
     assert args_file.read_text().splitlines() == [
         "open",
-        "beta",
+        "--backend",
+        "tui",
         "--config",
         str(config_path),
+        "--",
+        "beta",
     ]
 
 

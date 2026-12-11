@@ -64,7 +64,7 @@ export default class Finder extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await call(this.config, "open", ["--desktop", "--", project.name]);
+        await call(this.config, "open", ["--backend", "desktop", "--", project.name]);
       } catch (error) {
         this.error = error.message ?? String(error);
         this.opening = false;

@@ -125,10 +125,8 @@ _hterm_projects
 
 def test_completion_script_requests_projects_for_both_launch_forms() -> None:
     assert "first)\n      _hterm_commands\n      _hterm_projects" in ZSH_COMPLETION
-    assert (
-        "open)\n          if (( CURRENT == 3 )); then\n            _hterm_projects"
-        in ZSH_COMPLETION
-    )
+    assert "'1:project:_hterm_projects'" in ZSH_COMPLETION
+    assert "--backend=[frontend to set up]:backend:(tui desktop both)" in ZSH_COMPLETION
     assert (
         "check)\n          if (( CURRENT == 3 )); then\n            _hterm_projects"
         in ZSH_COMPLETION

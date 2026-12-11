@@ -7,10 +7,8 @@
 - macOS
 - Python 3.14+
 - [uv](https://docs.astral.sh/uv/)
-- Herdr 0.8+
-- Ghostty 1.3+ with `macos-applescript` enabled
-- AeroSpace 0.20+
-- [fzf](https://github.com/junegunn/fzf) (for the optional Herdr project finder)
+- **TUI:** Herdr 0.8+ and [fzf](https://github.com/junegunn/fzf) for the picker. Window creation and focus also use Ghostty 1.3+ with `macos-applescript` enabled and AeroSpace 0.20+.
+- **Desktop:** Herdr Desktop. No `fzf`, Ghostty, or AeroSpace required.
 
 ## Installation
 
@@ -24,15 +22,15 @@ hterm --version
 
 After pulling updates, run `uv tool upgrade hterm` (or `uv tool install --force .` for an uncommitted local checkout). Ensure uv's tool bin directory is on `PATH`; `uv tool update-shell` configures this automatically.
 
-Then create `~/.hterm.toml` (see below), validate it, and install the lifecycle plugin:
+Then install the picker for the frontend you use:
 
 ```sh
-hterm check
-hterm lifecycle install-plugin
-hterm home --dry-run
+hterm setup --backend tui       # add the printed binding in Herdr and reload
+hterm setup --backend desktop   # open Herdr Desktop, then use its Command Palette
+hterm setup --backend both      # install both pickers with the same project config
 ```
 
-The plugin is included in the Python wheel, so installation does not depend on the source checkout remaining in place.
+Setup doesn't edit `~/.hterm.toml` or change shortcuts by default. It uses your configured backend if `--backend` is omitted. Add `--bind-alt-f` to replace the stock Desktop picker shortcut (custom bindings are left alone; setup reports a conflict), or `--lifecycle` to install TUI post-close hooks. Rerun setup after moving the `hterm` executable or config, or to refresh the bundled files after upgrading. The integrations are included in the wheel; the source checkout isn't needed after installation.
 
 ## Development
 
@@ -82,6 +80,15 @@ keywords = ["development"]
 layout = "coding"
 ```
 
+TUI is the default. For Desktop launches from the shell or Raycast, add this to `~/.hterm.toml` (or add `backend` under your existing `[settings]`):
+
+```toml
+[settings]
+backend = "desktop"
+```
+
+`hterm`, `hterm PROJECT`, and `hterm open PROJECT` all honor this setting. Use `hterm open PROJECT --backend tui` or `--backend desktop` to override it. `hterm open --desktop` still works. Neither picker uses this default: each always launches into its own frontend. Use `--dry-run --json` to see the selected backend without opening anything.
+
 Named layouts are reusable sets of tabs. Set `layout = "coding"` on any number of projects, or continue defining project-specific `[[projects.NAME.tabs]]` entries. A project cannot specify both. Tabs without a `cwd` inherit each project's directory, so one layout can be shared across projects; an explicit layout-tab `cwd` is resolved like any other path.
 
 Paths expand `~` and environment variables. Project names and aliases must be unique and cannot use reserved CLI command names. Project and tab working directories must exist. At most one tab per project or layout may set `focus = true`.
@@ -98,6 +105,7 @@ hterm fix                        # reconcile the focused workspace with coding
 hterm fix --layout=ops --force   # use ops and close extra tabs
 hterm list --json
 hterm check [PROJECT]
+hterm setup --backend both        # set up both project pickers
 hterm lifecycle install-plugin     # link the Herdr workspace-close plugin
 hterm finder install-plugin        # link the Herdr fzf project finder
 hterm                              # configured default project
@@ -114,7 +122,7 @@ hterm example --dry-run            # inspect the launch without side effects
 
 `--config PATH`, `--json`, and `--no-focus` are supported for launches. If a Herdr workspace already has the project's label, hterm reuses it instead of running hooks or creating and configuring another workspace; with focus enabled, it focuses that workspace and returns `"reused": true`. If duplicate labels exist, hterm deterministically prefers the focused workspace, then the lowest workspace number.
 
-With focus enabled, hterm also reuses a Ghostty window whose title contains `herdr` (customizable with `settings.herdr_title_match`); if none exists, it creates a Ghostty window using the configured absolute `settings.herdr_binary` to attach to the default session and identifies the new AeroSpace window by ID snapshot difference. Among multiple matches it prefers the focused workspace, then a visible workspace, then the lowest window ID. It focuses the exact result with `aerospace focus --window-id ID`. Presentation failures are returned as structured warnings because the Herdr workspace was still created or found successfully.
+For TUI launches with focus enabled, hterm also reuses a Ghostty window whose title contains `herdr` (customizable with `settings.herdr_title_match`); if none exists, it creates a Ghostty window using the configured absolute `settings.herdr_binary` to attach to the default session and identifies the new AeroSpace window by ID snapshot difference. Among multiple matches it prefers the focused workspace, then a visible workspace, then the lowest window ID. It focuses the exact result with `aerospace focus --window-id ID`. Presentation failures are returned as structured warnings because the Herdr workspace was still created or found successfully.
 
 Herdr 0.8.2 changed its default outer terminal title to `{hostname}: {workspace}`. Give Herdr windows a stable marker matching `settings.herdr_title_match` so hterm can distinguish them from ordinary Ghostty windows:
 
@@ -140,7 +148,7 @@ Press **Alt+F** (Option+F on macOS), or open Herdr's Command Palette and choose 
 
 `--bind-alt-f` replaces the stock desktop picker's global Alt+F binding without changing its other shortcuts. It refuses a custom Alt+F binding; omit the flag for a palette-only install, or set `"alt-f": "mod.open:hterm-finder"` under `global` in Herdr's `keys.json` yourself. The installer records the absolute `hterm` executable and config paths. Pass `--hterm-binary` or `--config` to override them. It honors `HERDR_APP_HOME` (default `~/.config/herdr-app`).
 
-The picker calls `hterm open --desktop PROJECT`. This launch mode requires an open desktop window and creates or reuses a **local** space. It uses the same project tab definitions and pre/setup hooks; tab command strings run through `/bin/zsh -c`. Desktop worktree integration, automatic post-close hooks, `hterm close`, and `hterm fix` are not part of this port. Existing TUI and Raycast launches keep using the TUI backend.
+The picker calls `hterm open --backend desktop PROJECT`. This launch mode requires an open desktop window and creates or reuses a **local** space. It uses the same project tab definitions and pre/setup hooks; tab command strings run through `/bin/zsh -c`. Desktop does not support worktree integration or automatic post-close hooks. `hterm close` and `hterm fix` still target the TUI, even when Desktop is the launch default.
 
 ## Herdr TUI fzf project finder
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from contextlib import suppress
@@ -32,13 +33,26 @@ def _records(value: Any) -> list[dict[str, Any]]:
     return value
 
 
+DESKTOP_BUNDLE_BINARY = Path("/Applications/Herdr.app/Contents/MacOS/Herdr")
+
+
+def find_desktop_binary() -> str | None:
+    return shutil.which("herdr-app") or next(
+        (
+            str(path)
+            for path in (
+                Path.home() / ".local/bin/herdr-app",
+                DESKTOP_BUNDLE_BINARY,
+            )
+            if path.is_file() and os.access(path, os.X_OK)
+        ),
+        None,
+    )
+
+
 class DesktopClient:
     def __init__(self, runner: ProcessRunner) -> None:
-        local = Path.home() / ".local/bin/herdr-app"
-        bundle = Path("/Applications/Herdr.app/Contents/MacOS/Herdr")
-        self.binary = shutil.which("herdr-app") or str(
-            local if local.is_file() else bundle
-        )
+        self.binary = find_desktop_binary() or str(DESKTOP_BUNDLE_BINARY)
         self.runner = runner
 
     def request(self, *args: str) -> dict[str, Any]:

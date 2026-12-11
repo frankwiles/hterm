@@ -18,7 +18,7 @@ from hterm.completion import (
     project_alias_lines,
     project_completion_lines,
 )
-from hterm.config import Config, load_config
+from hterm.config import RESERVED_NAMES, Backend, Config, load_config
 from hterm.desktop import open_desktop
 from hterm.errors import ConfigurationError, HtermError
 from hterm.lifecycle import workspace_closed
@@ -34,22 +34,9 @@ from hterm.plugin import (
     install_finder_plugin,
     install_lifecycle_plugin,
 )
+from hterm.setup import SetupTarget, setup_integrations
 
 DEFAULT_CONFIG_PATH = Path("~/.hterm.toml")
-RESERVED_COMMANDS = frozenset(
-    {
-        "add",
-        "open",
-        "fix",
-        "list",
-        "check",
-        "close",
-        "completion",
-        "config",
-        "finder",
-        "lifecycle",
-    }
-)
 
 _INITIAL_CONFIG = """version = 1
 default = "home"
@@ -68,7 +55,7 @@ class LaunchRequest:
     config_path: Path
     dry_run: bool
     focus: bool
-    desktop: bool = False
+    backend: Backend | None = None
 
 
 def _config_path(value: Path) -> Path:
@@ -79,10 +66,13 @@ def launch(request: LaunchRequest) -> dict[str, Any]:
     """Resolve and launch one configured project."""
     config = load_config(request.config_path)
     project = config.resolve(request.project)
+    backend = request.backend or config.settings.backend
     if request.dry_run:
-        return dry_run_result(config, project, focus=request.focus)
-    backend = open_desktop if request.desktop else orchestrate
-    return backend(config, project, focus=request.focus).to_dict()
+        data = dry_run_result(config, project, focus=request.focus)
+    else:
+        opener = open_desktop if backend == Backend.DESKTOP else orchestrate
+        data = opener(config, project, focus=request.focus).to_dict()
+    return {**data, "backend": backend.value}
 
 
 def _run_launch(
@@ -92,7 +82,7 @@ def _run_launch(
     json_output: bool,
     dry_run: bool,
     no_focus: bool,
-    desktop: bool = False,
+    backend: Backend | None = None,
 ) -> None:
     try:
         data = launch(
@@ -101,7 +91,7 @@ def _run_launch(
                 config_path=_config_path(config),
                 dry_run=dry_run,
                 focus=not no_focus,
-                desktop=desktop,
+                backend=backend,
             )
         )
     except HtermError as error:
@@ -132,8 +122,13 @@ class ProjectGroup(TyperGroup):
         @click.option("--json", "json_output", is_flag=True)
         @click.option("--dry-run", is_flag=True)
         @click.option("--no-focus", is_flag=True)
+        @click.option("--backend", type=click.Choice([item.value for item in Backend]))
         def project_command(
-            config: Path, json_output: bool, dry_run: bool, no_focus: bool
+            config: Path,
+            json_output: bool,
+            dry_run: bool,
+            no_focus: bool,
+            backend: str | None,
         ) -> None:
             _run_launch(
                 cmd_name,
@@ -141,6 +136,7 @@ class ProjectGroup(TyperGroup):
                 json_output=json_output,
                 dry_run=dry_run,
                 no_focus=no_focus,
+                backend=Backend(backend) if backend else None,
             )
 
         return project_command
@@ -171,6 +167,9 @@ def main(
     json_output: bool = typer.Option(False, "--json", help="Emit one JSON result."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Plan without side effects."),
     no_focus: bool = typer.Option(False, "--no-focus", help="Do not focus a terminal."),
+    backend: Backend | None = typer.Option(
+        None, "--backend", help="Backend for launching the default project."
+    ),
     version: bool = typer.Option(
         False,
         "--version",
@@ -188,6 +187,7 @@ def main(
             json_output=json_output,
             dry_run=dry_run,
             no_focus=no_focus,
+            backend=backend,
         )
 
 
@@ -201,7 +201,7 @@ def _prompt_nonempty(prompt: str, *, default: str) -> str:
 
 
 def _prompt_project_name(config: Config, *, default: str) -> str:
-    occupied = set(config.projects) | set(config.aliases) | set(RESERVED_COMMANDS)
+    occupied = set(config.projects) | set(config.aliases) | RESERVED_NAMES
     while True:
         name = _prompt_nonempty("Name", default=default)
         if name not in occupied:
@@ -297,18 +297,25 @@ def open_project(
     json_output: bool = typer.Option(False, "--json", help="Emit one JSON result."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Plan without side effects."),
     no_focus: bool = typer.Option(False, "--no-focus", help="Do not focus a terminal."),
+    backend: Backend | None = typer.Option(
+        None, "--backend", help="Override settings.backend."
+    ),
     desktop: bool = typer.Option(
-        False, "--desktop", help="Use the open Herdr Desktop window."
+        False, "--desktop", help="Alias for --backend desktop."
     ),
 ) -> None:
     """Open a project, or the configured default project."""
+    if desktop and backend == Backend.TUI:
+        raise typer.BadParameter(
+            "cannot be used with --backend tui", param_hint="--desktop"
+        )
     _run_launch(
         project,
         config=config,
         json_output=json_output,
         dry_run=dry_run,
         no_focus=no_focus,
-        desktop=desktop,
+        backend=Backend.DESKTOP if desktop else backend,
     )
 
 
@@ -485,6 +492,58 @@ def show_config_path(
         {"path": str(path)},
         json_output=json_output,
         human_message=str(path),
+    )
+
+
+@app.command("setup")
+def setup_command(
+    backend: SetupTarget | None = typer.Option(
+        None, "--backend", help="Frontend(s) to set up. Defaults to settings.backend."
+    ),
+    config: Path = typer.Option(
+        DEFAULT_CONFIG_PATH, "--config", help="TOML config path."
+    ),
+    hterm_binary: Path | None = typer.Option(
+        None, "--hterm-binary", help="Absolute hterm executable path."
+    ),
+    fzf_binary: Path | None = typer.Option(
+        None, "--fzf-binary", help="Absolute fzf executable path (TUI only)."
+    ),
+    bind_alt_f: bool = typer.Option(
+        False, "--bind-alt-f", help="Replace the stock Desktop Option+F shortcut."
+    ),
+    lifecycle: bool = typer.Option(
+        False, "--lifecycle", help="Install the TUI plugin for post-close hooks."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit one JSON result."),
+) -> None:
+    """Install the project finder for Herdr TUI, Desktop, or both."""
+    loaded = _load_or_exit(config, json_output=json_output)
+    target = backend or SetupTarget(loaded.settings.backend.value)
+    if target == SetupTarget.TUI and bind_alt_f:
+        raise typer.BadParameter("requires Desktop setup", param_hint="--bind-alt-f")
+    if target == SetupTarget.DESKTOP and (lifecycle or fzf_binary is not None):
+        option = "--lifecycle" if lifecycle else "--fzf-binary"
+        raise typer.BadParameter("requires TUI setup", param_hint=option)
+    try:
+        data = setup_integrations(
+            loaded,
+            target=target,
+            hterm_binary=hterm_binary,
+            fzf_binary=fzf_binary,
+            bind_alt_f=bind_alt_f,
+            lifecycle=lifecycle,
+        )
+    except HtermError as error:
+        emit_error(error, json_output=json_output)
+        raise typer.Exit(error.exit_code) from error
+    summaries = [
+        "Installed hterm integrations for " + " and ".join(data["integrations"]) + ".",
+        *(f"Warning: {warning}" for warning in data["warnings"]),
+        *data["next_steps"],
+    ]
+    emit_success(
+        "setup", data, json_output=json_output, human_message="\n\n".join(summaries)
     )
 
 
