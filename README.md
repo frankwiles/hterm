@@ -2,6 +2,10 @@
 
 `hterm` is a macOS CLI for launching repeatable [Herdr](https://github.com/herdrdev/herdr) workspaces from project definitions. The Python CLI is the source of truth for the bundled private Raycast extension and Zsh completion.
 
+![The hterm project picker in Herdr Desktop](docs/herdr-desktop-picker.png)
+
+*Frank’s local setup in Herdr Desktop. The TUI picker looks a little different but works the same way.*
+
 ## Requirements
 
 - macOS
